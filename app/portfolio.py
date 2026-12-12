@@ -43,11 +43,12 @@ class PortfolioService:
         # ── Walk transaction log ───────────────────────────────────────────
         rows = await self.db.pool.fetch(
             f"""
+            with cte as (select distinct * from {TABLE})
             SELECT action, time, isin, TRIM(ticker) AS ticker, name,
                    no_of_shares, price_per_share,
                    currency_price_per_share AS price_currency,
                    exchange_rate, total, currency_total AS total_currency
-            FROM {TABLE}
+            FROM cte
             ORDER BY time ASC
             """
         )
@@ -181,11 +182,12 @@ class PortfolioService:
     async def get_monthly_dividends(self, months: int = 12) -> list[tuple[int, int, float]]:
         rows = await self.db.pool.fetch(
             f"""
+            with cte as (select distinct * from {TABLE})
             SELECT
                 EXTRACT(YEAR  FROM time)::int AS yr,
                 EXTRACT(MONTH FROM time)::int AS mo,
                 SUM(ABS(total))               AS total
-            FROM {TABLE}
+            FROM cte
             WHERE LOWER(action) = ANY($1::text[])
               AND time >= now() - ($2 || ' months')::interval
             GROUP BY yr, mo
