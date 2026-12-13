@@ -221,8 +221,13 @@ def render_png(summary: PortfolioSummary, monthly_divs: list[tuple[int, int, flo
     draw.text((PAD, H - PAD - footer_h + 4), as_of_str, font=f_footer, fill=MID)
 
     # Convert to greyscale then back to RGB (keeps JPEG-safe format)
-    img = img.convert("L").convert("RGB")
+    # img = img.convert("L").convert("RGB")
+    
+    # Convert to greyscale for eips
+    img = img.convert("L")
     img = img.rotate(90, expand=True)
+
+    img = img.point(lambda p: (p // 16) * 17)   # snap to 16 grey levels
 
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
