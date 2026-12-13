@@ -1,7 +1,10 @@
-from fastapi import FastAPI
+import os
+import httpx
+import logging
+
+from fastapi import BackgroundTasks, FastAPI
 from fastapi.responses import Response
 from contextlib import asynccontextmanager
-import logging
 from datetime import datetime, timezone
 
 from .database import Database
@@ -10,12 +13,15 @@ from .t212 import T212Client
 from .models import PortfolioSummary
 from .renderer import render_png
 
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
 db   = Database()
 t212 = T212Client()
 
+HA_URL = os.environ.get("HA_URL", "")
+HA_BATTERY_WEBHOOK = os.environ.get("HA_BATTERY_WEBHOOK", "")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -31,6 +37,19 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+async def push_to_ha(battery: int | None, charging: str | None):
+    if not HA_URL or not HA_BATTERY_WEBHOOK or battery is None:
+        return
+    payload = {
+        "batteryLevel": battery,
+        "isCharging": (charging or "").strip().lower() in ("yes", "true", "1"),
+    }
+    try:
+        async with httpx.AsyncClient(timeout=5) as c:
+            await c.post(f"{HA_URL}/api/webhook/{HA_BATTERY_WEBHOOK}", json=payload)
+    except Exception as e:
+        logger.warning(f"Could not push to Home Assistant: {e}")
+
 
 @app.get("/portfolio", response_model=PortfolioSummary)
 async def get_portfolio():
@@ -40,8 +59,13 @@ async def get_portfolio():
 
 
 @app.get("/display/image.png", response_class=Response)
-async def get_display_image():
+async def get_display_image(
+    background_tasks: BackgroundTasks,
+    batteryLevel: int | None = None,
+    isCharging: str | None = None,
+):
     """Kindle endpoint — returns a ready-to-display 800×600 greyscale PNG."""
+    background_tasks.add_task(push_to_ha, batteryLevel, isCharging)
     svc     = PortfolioService(db, t212)
     summary = await svc.get_summary()
     monthly = await svc.get_monthly_dividends(months=12)
